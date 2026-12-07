@@ -4,6 +4,9 @@ import br.edu.utfpr.dainf.annotation.TransactsInventory;
 import br.edu.utfpr.dainf.enums.InventoryTransactionType;
 import br.edu.utfpr.dainf.enums.LoanStatus;
 import br.edu.utfpr.dainf.enums.UserRole;
+import br.edu.utfpr.dainf.event.LoanCompletedEvent;
+import br.edu.utfpr.dainf.event.LoanCreatedEvent;
+import br.edu.utfpr.dainf.event.LoanOverdueEvent;
 import br.edu.utfpr.dainf.exception.WarnException;
 import br.edu.utfpr.dainf.dto.PendingItemDTO;
 import br.edu.utfpr.dainf.model.Loan;
@@ -17,6 +20,7 @@ import br.edu.utfpr.dainf.search.request.filter.SearchFilter;
 import br.edu.utfpr.dainf.shared.CrudService;
 import br.edu.utfpr.dainf.shared.ItemListValidator;
 import jakarta.transaction.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.security.access.AccessDeniedException;
@@ -39,13 +43,13 @@ public class LoanService extends CrudService<Long, Loan, LoanRepository> {
     private final InventoryDiffService inventoryDiffService;
     private final UserService userService;
     private final ReturnRepository returnRepository;
-    private final LoanMailService loanMailService;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public LoanService(InventoryDiffService inventoryDiffService, ReturnRepository returnRepository, UserService userService, LoanMailService loanMailService) {
+    public LoanService(InventoryDiffService inventoryDiffService, ReturnRepository returnRepository, UserService userService, ApplicationEventPublisher eventPublisher) {
         this.inventoryDiffService = inventoryDiffService;
         this.returnRepository = returnRepository;
         this.userService = userService;
-        this.loanMailService = loanMailService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -114,7 +118,7 @@ public class LoanService extends CrudService<Long, Loan, LoanRepository> {
         inventoryDiffService.applyDiff(saved.getId(), oldItems, saved.getItems(), InventoryTransactionType.LOAN);
 
         if (isNew) {
-            loanMailService.sendLoanCreated(saved.getId());
+            eventPublisher.publishEvent(new LoanCreatedEvent(saved.getId()));
         }
         return refreshStatus(saved);
     }
@@ -171,9 +175,9 @@ public class LoanService extends CrudService<Long, Loan, LoanRepository> {
             persistedLoan.setStatus(newStatus);
             Loan updated = repository.save(persistedLoan);
             if (newStatus == LoanStatus.COMPLETED) {
-                loanMailService.sendLoanCompleted(updated.getId());
+                eventPublisher.publishEvent(new LoanCompletedEvent(updated.getId()));
             } else if (newStatus == LoanStatus.OVERDUE) {
-                loanMailService.sendLoanOverdue(updated.getId());
+                eventPublisher.publishEvent(new LoanOverdueEvent(updated.getId()));
             }
             return updated;
         }
