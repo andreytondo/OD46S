@@ -44,7 +44,7 @@ class InventoryOperationsE2ETest {
     @Mock PurchaseRepository purchaseRepository;
     @Mock ReturnRepository returnRepository;
     @Mock ReturnRepository loanReturnRepository; // injected into LoanService
-    @Mock LoanMailService loanMailService;
+    @Mock org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     // --- Real service chain ---
     InventoryTransactionService inventoryTransactionService;
@@ -86,7 +86,7 @@ class InventoryOperationsE2ETest {
         issueService = new IssueService(inventoryDiffService, userService);
         ReflectionTestUtils.setField(issueService, "repository", issueRepository);
 
-        loanService = new LoanService(inventoryDiffService, loanReturnRepository, userService, loanMailService);
+        loanService = new LoanService(inventoryDiffService, loanReturnRepository, userService, eventPublisher);
         ReflectionTestUtils.setField(loanService, "repository", loanRepository);
 
         purchaseService = new PurchaseService(inventoryDiffService, userService);

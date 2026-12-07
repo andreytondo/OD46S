@@ -2,6 +2,9 @@ package br.edu.utfpr.dainf.service;
 
 import br.edu.utfpr.dainf.enums.InventoryTransactionType;
 import br.edu.utfpr.dainf.enums.LoanStatus;
+import br.edu.utfpr.dainf.event.LoanCompletedEvent;
+import br.edu.utfpr.dainf.event.LoanCreatedEvent;
+import br.edu.utfpr.dainf.event.LoanOverdueEvent;
 import br.edu.utfpr.dainf.exception.WarnException;
 import br.edu.utfpr.dainf.model.Item;
 import br.edu.utfpr.dainf.model.Loan;
@@ -15,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
@@ -38,7 +42,7 @@ class LoanServiceTest {
     @Mock InventoryDiffService inventoryDiffService;
     @Mock UserService userService;
     @Mock ReturnRepository returnRepository;
-    @Mock LoanMailService loanMailService;
+    @Mock ApplicationEventPublisher eventPublisher;
     @InjectMocks LoanService loanService;
 
     private User user;
@@ -129,6 +133,36 @@ class LoanServiceTest {
         verify(inventoryDiffService).applyDiff(any(), any(), eq(List.of()), eq(InventoryTransactionType.LOAN));
     }
 
+    // --- notification events ---
+
+    @Test
+    void save_newLoan_publishesCreatedEvent() {
+        Loan entity = loan(null, item(1L), new BigDecimal("1"));
+        when(repository.save(any())).thenReturn(entity);
+
+        loanService.save(entity);
+
+        verify(eventPublisher).publishEvent(new LoanCreatedEvent(null));
+    }
+
+    @Test
+    void save_updateLoan_doesNotPublishCreatedEvent() {
+        Loan existing = loan(1L, item(1L), new BigDecimal("4"));
+        existing.setBorrower(user);
+        existing.setStatus(LoanStatus.COMPLETED);
+        Loan entity = loan(1L, item(1L), new BigDecimal("4"));
+        entity.setBorrower(user);
+
+        when(userService.getCurrentUser()).thenReturn(user);
+        when(repository.findById(1L)).thenReturn(Optional.of(existing));
+        when(repository.save(any())).thenReturn(entity);
+        when(repository.sumReturnableQuantity(1L)).thenReturn(BigDecimal.ZERO);
+
+        loanService.save(entity);
+
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
     // --- deadline vs loanDate ordering ---
 
     @Test
@@ -207,7 +241,7 @@ class LoanServiceTest {
         Loan result = loanService.refreshStatus(persisted);
 
         assertEquals(LoanStatus.OVERDUE, result.getStatus());
-        verify(loanMailService).sendLoanOverdue(1L);
+        verify(eventPublisher).publishEvent(new LoanOverdueEvent(1L));
     }
 
     @Test
@@ -220,7 +254,7 @@ class LoanServiceTest {
         Loan result = loanService.refreshStatus(persisted);
 
         assertEquals(LoanStatus.COMPLETED, result.getStatus());
-        verify(loanMailService).sendLoanCompleted(1L);
+        verify(eventPublisher).publishEvent(new LoanCompletedEvent(1L));
     }
 
     @Test
@@ -235,7 +269,7 @@ class LoanServiceTest {
 
         assertEquals(LoanStatus.ONGOING, result.getStatus());
         verify(repository, never()).save(any());
-        verify(loanMailService, never()).sendLoanCompleted(any());
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test
@@ -250,7 +284,7 @@ class LoanServiceTest {
         Loan result = loanService.refreshStatus(persisted);
 
         assertEquals(LoanStatus.COMPLETED, result.getStatus());
-        verify(loanMailService).sendLoanCompleted(1L);
+        verify(eventPublisher).publishEvent(new LoanCompletedEvent(1L));
     }
 
     @Test

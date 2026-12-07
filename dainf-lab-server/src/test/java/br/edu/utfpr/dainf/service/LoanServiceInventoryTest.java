@@ -38,7 +38,7 @@ class LoanServiceInventoryTest {
     @Mock ConfigurationService configurationService;
     @Mock TransactionAuditor auditor;
     @Mock UserService userService;
-    @Mock LoanMailService loanMailService;
+    @Mock org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     InventoryService inventoryService;
     InventoryDiffService inventoryDiffService;
@@ -58,7 +58,7 @@ class LoanServiceInventoryTest {
 
         inventoryDiffService = new InventoryDiffService(inventoryService);
 
-        loanService = new LoanService(inventoryDiffService, returnRepository, userService, loanMailService);
+        loanService = new LoanService(inventoryDiffService, returnRepository, userService, eventPublisher);
         ReflectionTestUtils.setField(loanService, "repository", loanRepository);
 
         lenient().when(inventoryRepository.findByItem(any())).thenAnswer(inv -> {

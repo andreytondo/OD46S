@@ -1,5 +1,8 @@
 package br.edu.utfpr.dainf.service;
 
+import br.edu.utfpr.dainf.event.LoanCompletedEvent;
+import br.edu.utfpr.dainf.event.LoanCreatedEvent;
+import br.edu.utfpr.dainf.event.LoanOverdueEvent;
 import br.edu.utfpr.dainf.mail.Mail;
 import br.edu.utfpr.dainf.mail.MailService;
 import br.edu.utfpr.dainf.model.Loan;
@@ -7,13 +10,20 @@ import br.edu.utfpr.dainf.repository.LoanRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Sends the loan e-mails on another thread, only after the transaction that published the event
+ * has committed: before that, the loan (or its new status) is not visible to this thread.
+ * {@code fallbackExecution} covers publishers with no transaction, such as the status scheduler.
+ */
 @Slf4j
 @Service
 public class LoanMailService {
@@ -31,9 +41,10 @@ public class LoanMailService {
     }
 
     @Async
-    @Transactional(readOnly = true)
-    public void sendLoanCreated(Long loanId) {
-        Loan loan = loanRepository.findById(loanId).orElse(null);
+    @TransactionalEventListener(fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public void sendLoanCreated(LoanCreatedEvent event) {
+        Loan loan = findLoan(event.loanId());
         if (loan == null) return;
         String email = borrowerEmail(loan);
         if (email == null) return;
@@ -56,9 +67,10 @@ public class LoanMailService {
     }
 
     @Async
-    @Transactional(readOnly = true)
-    public void sendLoanCompleted(Long loanId) {
-        Loan loan = loanRepository.findById(loanId).orElse(null);
+    @TransactionalEventListener(fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public void sendLoanCompleted(LoanCompletedEvent event) {
+        Loan loan = findLoan(event.loanId());
         if (loan == null) return;
         String email = borrowerEmail(loan);
         if (email == null) return;
@@ -80,9 +92,10 @@ public class LoanMailService {
     }
 
     @Async
-    @Transactional(readOnly = true)
-    public void sendLoanOverdue(Long loanId) {
-        Loan loan = loanRepository.findById(loanId).orElse(null);
+    @TransactionalEventListener(fallbackExecution = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public void sendLoanOverdue(LoanOverdueEvent event) {
+        Loan loan = findLoan(event.loanId());
         if (loan == null) return;
         String email = borrowerEmail(loan);
         if (email == null) return;
@@ -101,6 +114,14 @@ public class LoanMailService {
         } catch (Exception e) {
             log.error("Falha ao enviar e-mail de empréstimo em atraso para {}: {}", email, e.getMessage());
         }
+    }
+
+    private Loan findLoan(Long loanId) {
+        Loan loan = loanRepository.findById(loanId).orElse(null);
+        if (loan == null) {
+            log.warn("E-mail não enviado: empréstimo {} não encontrado", loanId);
+        }
+        return loan;
     }
 
     private String borrowerEmail(Loan loan) {
