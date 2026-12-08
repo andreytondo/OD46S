@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 @Service
@@ -62,13 +61,15 @@ public class ItemService extends CrudService<Long, Item, ItemRepository> {
                 images.forEach(image -> image.setItem(entity))
         );
 
-        super.save(entity);
+        // Renomear na instância gerenciada: um segundo merge de `entity` (imagens
+        // ainda sem id) inseriria outra linha e manteria a que aponta para temp/.
+        Item saved = super.save(entity);
 
-        if (entity.getImages() != null && moveTempImages(entity)) {
-            super.save(entity);
+        if (saved.getImages() != null) {
+            moveTempImages(saved);
         }
 
-        return entity;
+        return saved;
     }
 
     @Override
@@ -182,18 +183,13 @@ public class ItemService extends CrudService<Long, Item, ItemRepository> {
         }
     }
 
-    private boolean moveTempImages(Item entity) {
-        AtomicBoolean changed = new AtomicBoolean(false);
-
+    private void moveTempImages(Item entity) {
         entity.getImages().forEach(image -> {
             if (image.getName().contains("temp/")) {
                 String newName = image.getName().replace("temp/", entity.getId() + "/");
                 storageService.moveToPermanentFolder("item", image.getName(), newName);
                 image.setName(newName);
-                changed.set(true);
             }
         });
-
-        return changed.get();
     }
 }
