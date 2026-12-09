@@ -43,6 +43,7 @@ class LoanServiceTest {
     @Mock UserService userService;
     @Mock ReturnRepository returnRepository;
     @Mock ApplicationEventPublisher eventPublisher;
+    @Mock br.edu.utfpr.dainf.repository.IssueRepository issueRepository;
     @InjectMocks LoanService loanService;
 
     private User user;

@@ -86,7 +86,7 @@ class InventoryOperationsE2ETest {
         issueService = new IssueService(inventoryDiffService, userService);
         ReflectionTestUtils.setField(issueService, "repository", issueRepository);
 
-        loanService = new LoanService(inventoryDiffService, loanReturnRepository, userService, eventPublisher);
+        loanService = new LoanService(inventoryDiffService, loanReturnRepository, userService, eventPublisher, org.mockito.Mockito.mock(br.edu.utfpr.dainf.repository.IssueRepository.class));
         ReflectionTestUtils.setField(loanService, "repository", loanRepository);
 
         purchaseService = new PurchaseService(inventoryDiffService, userService);

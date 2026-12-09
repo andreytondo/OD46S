@@ -28,6 +28,7 @@ import br.edu.utfpr.dainf.repository.UserRepository;
 import br.edu.utfpr.dainf.shared.ApplicationTest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -230,6 +232,120 @@ class ReturnIssueAuditIntegrationTest {
         assertEquals(2, issueAudits.size(), "each return event should append its own ISSUE audit row");
         assertTrue(issueAudits.stream().anyMatch(tx -> new BigDecimal("2").compareTo(tx.getQuantity()) == 0));
         assertTrue(issueAudits.stream().anyMatch(tx -> new BigDecimal("5").compareTo(tx.getQuantity()) == 0));
+    }
+
+    @Test
+    void returnWithIssuedQuantity_issueListsTheItem() throws Exception {
+        createInitialReturn(new BigDecimal("2"));
+
+        assertIssueListsItem("2");
+    }
+
+    @Test
+    void returnResavedWithItemIds_asTheDialogDoes_issueStillListsTheItem() throws Exception {
+        Long returnId = createInitialReturn(new BigDecimal("2"));
+
+        resave(returnId, BigDecimal.ZERO, new BigDecimal("2"));
+        resave(returnId, BigDecimal.ZERO, new BigDecimal("3"));
+
+        assertIssueListsItem("3");
+    }
+
+    @Test
+    void returnResavedWithHigherReturnedQuantity_updatesStock() throws Exception {
+        Long returnId = createInitialReturn(BigDecimal.ZERO);
+
+        resave(returnId, new BigDecimal("3"), BigDecimal.ZERO);
+
+        // 10 bought - 5 loaned + 3 returned
+        assertStockEquals("8", stockOfItem());
+    }
+
+    @Test
+    void returnWithoutIssuedQuantity_createsNoIssue() throws Exception {
+        createInitialReturn(BigDecimal.ZERO);
+
+        Loan loan = loanRepository.findById(loanId).orElseThrow();
+        assertTrue(issueRepository.findByLoan(loan).isEmpty());
+    }
+
+    @Test
+    void observation_isSharedByLoanReturnAndIssue() throws Exception {
+        ReturnDTO returnDto = ReturnDTO.builder()
+                .returnDate(Instant.now())
+                .observation("Cabo voltou danificado")
+                .loan(new LoanDTO(loanId))
+                .items(List.of(ReturnItemDTO.builder()
+                        .item(item)
+                        .quantityReturned(BigDecimal.ZERO)
+                        .quantityIssued(BigDecimal.ONE)
+                        .build()))
+                .build();
+        mockMvc.perform(post("/returns")
+                        .with(auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(returnDto)))
+                .andExpect(status().isCreated());
+
+        String origin = "\n\nRegistro criado a partir do empréstimo ID: " + loanId;
+        assertEquals("Cabo voltou danificado", loanRepository.findById(loanId).orElseThrow().getObservation());
+        assertEquals("Cabo voltou danificado" + origin, issueOfLoan().getObservation());
+
+        MvcResult loanResult = mockMvc.perform(get("/loans/" + loanId).with(auth()))
+                .andExpect(status().isOk())
+                .andReturn();
+        ObjectNode loanJson = (ObjectNode) objectMapper.readTree(loanResult.getResponse().getContentAsString());
+        loanJson.put("observation", "Editado no empréstimo");
+        mockMvc.perform(put("/loans/" + loanId)
+                        .with(auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loanJson.toString()))
+                .andExpect(status().isOk());
+
+        assertEquals("Editado no empréstimo" + origin, issueOfLoan().getObservation());
+    }
+
+    private Issue issueOfLoan() {
+        return issueRepository.findByLoan(loanRepository.findById(loanId).orElseThrow()).orElseThrow();
+    }
+
+    private void assertIssueListsItem(String quantity) throws Exception {
+        Loan loan = loanRepository.findById(loanId).orElseThrow();
+        Long issueId = issueRepository.findByLoan(loan).orElseThrow().getId();
+        MvcResult result = mockMvc.perform(get("/issues/" + issueId).with(auth()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode items = objectMapper.readTree(result.getResponse().getContentAsString()).get("items");
+
+        assertEquals(1, items.size(), items.toString());
+        assertEquals(item.getId(), items.get(0).get("item").get("id").asLong());
+        assertEquals(0, new BigDecimal(quantity).compareTo(items.get(0).get("quantity").decimalValue()));
+    }
+
+    private void resave(Long returnId, BigDecimal returned, BigDecimal issued) throws Exception {
+        MvcResult current = mockMvc.perform(get("/returns/" + returnId).with(auth()))
+                .andExpect(status().isOk())
+                .andReturn();
+        Long returnItemId = objectMapper.readTree(current.getResponse().getContentAsString())
+                .get("items").get(0).get("id").asLong();
+
+        ReturnDTO update = ReturnDTO.builder()
+                .id(returnId)
+                .returnDate(Instant.now())
+                .loan(new LoanDTO(loanId))
+                .items(List.of(ReturnItemDTO.builder()
+                        .id(returnItemId)
+                        .item(item)
+                        .quantityReturned(returned)
+                        .quantityIssued(issued)
+                        .build()))
+                .build();
+
+        mockMvc.perform(put("/returns/" + returnId)
+                        .with(auth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(update)))
+                .andExpect(status().isOk());
     }
 
     private Long createInitialReturn(BigDecimal quantityIssued) throws Exception {

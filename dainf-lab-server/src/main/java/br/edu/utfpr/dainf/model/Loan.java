@@ -10,8 +10,10 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.envers.Audited;
+import org.hibernate.envers.NotAudited;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 @Entity
@@ -46,4 +48,9 @@ public class Loan implements Identifiable<Long> {
 
     @Enumerated(EnumType.STRING)
     private LoanStatus status;
+
+    /** Prazo para o qual o lembrete já foi enviado. Gravado só por LoanRepository.markReminderSent. */
+    @NotAudited
+    @Column(name = "reminder_sent_for", insertable = false, updatable = false)
+    private LocalDate reminderSentFor;
 }
