@@ -58,7 +58,7 @@ class LoanServiceInventoryTest {
 
         inventoryDiffService = new InventoryDiffService(inventoryService);
 
-        loanService = new LoanService(inventoryDiffService, returnRepository, userService, eventPublisher);
+        loanService = new LoanService(inventoryDiffService, returnRepository, userService, eventPublisher, org.mockito.Mockito.mock(br.edu.utfpr.dainf.repository.IssueRepository.class));
         ReflectionTestUtils.setField(loanService, "repository", loanRepository);
 
         lenient().when(inventoryRepository.findByItem(any())).thenAnswer(inv -> {

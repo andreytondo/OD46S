@@ -51,6 +51,9 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
@@ -65,6 +68,7 @@ class LoanMailIntegrationTest {
     private static final String CREATED = "Novo empréstimo registrado";
     private static final String COMPLETED = "Empréstimo concluído";
     private static final String OVERDUE = "Empréstimo em atraso";
+    private static final String REMINDER = "Lembrete: o prazo do seu empréstimo está próximo";
 
     /** How long to wait for an expected e-mail. */
     private static final int SEND_TIMEOUT_MS = 5000;
@@ -76,6 +80,7 @@ class LoanMailIntegrationTest {
 
     @Autowired TemplateEngine templateEngine;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired LoanReminderScheduler reminderScheduler;
     @Autowired LoanService loanService;
     @Autowired ReturnService returnService;
     @Autowired LoanRepository loanRepository;
@@ -189,6 +194,73 @@ class LoanMailIntegrationTest {
         verify(mailService, timeout(SEND_TIMEOUT_MS)).send(argThat(mail(OVERDUE)));
     }
 
+    @Test
+    void reminder_deadlineWithinAWeek_isSentOnlyOnce() {
+        Loan loan = loanService.save(longRunningLoan(deadlineInDays(7)));
+
+        reminderScheduler.sendDueReminders();
+        reminderScheduler.sendDueReminders();
+
+        verify(mailService, times(1)).send(argThat(mail(REMINDER)));
+    }
+
+    @Test
+    void reminder_deadlineToday_isStillSent() {
+        loanService.save(longRunningLoan(Instant.now().plus(1, ChronoUnit.HOURS)));
+
+        reminderScheduler.sendDueReminders();
+
+        verify(mailService, times(1)).send(argThat(mail(REMINDER)));
+    }
+
+    @Test
+    void reminder_borrowerWithSeveralLoans_getsASingleEmail() {
+        loanService.save(longRunningLoan(deadlineInDays(3)));
+        loanService.save(longRunningLoan(deadlineInDays(5)));
+
+        reminderScheduler.sendDueReminders();
+        reminderScheduler.sendDueReminders();
+
+        verify(mailService, times(1)).send(argThat(mail(REMINDER)));
+    }
+
+    @Test
+    void reminder_deadlineExtended_isSentAgainForTheNewDeadline() {
+        Loan loan = loanService.save(longRunningLoan(deadlineInDays(3)));
+        reminderScheduler.sendDueReminders();
+
+        transaction.executeWithoutResult(status -> loanRepository.findById(loan.getId()).orElseThrow()
+                .setDeadline(deadlineInDays(6)));
+        reminderScheduler.sendDueReminders();
+
+        verify(mailService, times(2)).send(argThat(mail(REMINDER)));
+    }
+
+    @Test
+    void reminder_sendFailure_isRetriedOnTheNextRun() {
+        loanService.save(longRunningLoan(deadlineInDays(5)));
+        verify(mailService, timeout(SEND_TIMEOUT_MS)).send(argThat(mail(CREATED)));
+        doThrow(new RuntimeException("SMTP fora do ar")).doNothing()
+                .when(mailService).send(argThat(mail(REMINDER)));
+
+        reminderScheduler.sendDueReminders();
+        reminderScheduler.sendDueReminders();
+        reminderScheduler.sendDueReminders();
+
+        verify(mailService, times(2)).send(argThat(mail(REMINDER)));
+    }
+
+    @Test
+    void reminder_notSentWhenFarFromDeadline_shortLoan_orAlreadyReturned() {
+        loanService.save(longRunningLoan(deadlineInDays(9)));
+        loanService.save(newLoan(deadlineInDays(7)));
+        returnService.save(fullReturnOf(loanService.save(longRunningLoan(deadlineInDays(5)))));
+
+        reminderScheduler.sendDueReminders();
+
+        verify(mailService, never()).send(argThat(mail(REMINDER)));
+    }
+
     /** Matches an e-mail of the given kind for this test's borrower, with the item rendered in it. */
     private ArgumentMatcher<Mail> mail(String subject) {
         return sent -> sent != null
@@ -207,6 +279,12 @@ class LoanMailIntegrationTest {
         loan.setLoanDate(Instant.now());
         loan.setDeadline(deadline);
         loan.setItems(new ArrayList<>(List.of(new LoanItem(null, null, item, true, BigDecimal.ONE))));
+        return loan;
+    }
+
+    private Loan longRunningLoan(Instant deadline) {
+        Loan loan = newLoan(deadline);
+        loan.setLoanDate(Instant.now().minus(30, ChronoUnit.DAYS));
         return loan;
     }
 

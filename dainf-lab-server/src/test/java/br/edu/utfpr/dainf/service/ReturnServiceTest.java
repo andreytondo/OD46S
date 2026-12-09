@@ -49,7 +49,7 @@ class ReturnServiceTest {
 
         when(loanService.findById(any())).thenReturn(Optional.of(entity.getLoan()));
         when(issueRepository.findByLoan(any())).thenReturn(Optional.empty());
-        when(userService.getCurrentUser()).thenReturn(new User());
+        lenient().when(userService.getCurrentUser()).thenReturn(new User());
         when(repository.save(any())).thenReturn(entity);
 
         returnService.save(entity);
@@ -66,7 +66,7 @@ class ReturnServiceTest {
         when(repository.findById(1L)).thenReturn(Optional.of(existing));
         when(loanService.findById(any())).thenReturn(Optional.of(entity.getLoan()));
         when(issueRepository.findByLoan(any())).thenReturn(Optional.empty());
-        when(userService.getCurrentUser()).thenReturn(new User());
+        lenient().when(userService.getCurrentUser()).thenReturn(new User());
         when(repository.save(any())).thenReturn(entity);
 
         returnService.save(entity);
@@ -85,7 +85,7 @@ class ReturnServiceTest {
         when(repository.findById(1L)).thenReturn(Optional.of(existing));
         when(loanService.findById(any())).thenReturn(Optional.of(entity.getLoan()));
         when(issueRepository.findByLoan(any())).thenReturn(Optional.empty());
-        when(userService.getCurrentUser()).thenReturn(new User());
+        lenient().when(userService.getCurrentUser()).thenReturn(new User());
         when(repository.save(any())).thenReturn(entity);
 
         returnService.save(entity);
@@ -104,7 +104,7 @@ class ReturnServiceTest {
         when(repository.findById(1L)).thenReturn(Optional.of(existing));
         when(loanService.findById(any())).thenReturn(Optional.of(entity.getLoan()));
         when(issueRepository.findByLoan(any())).thenReturn(Optional.empty());
-        when(userService.getCurrentUser()).thenReturn(new User());
+        lenient().when(userService.getCurrentUser()).thenReturn(new User());
         when(repository.save(any())).thenReturn(entity);
 
         returnService.save(entity);
@@ -142,7 +142,7 @@ class ReturnServiceTest {
 
         when(loanService.findById(11L)).thenReturn(Optional.of(loan));
         when(issueRepository.findByLoan(any())).thenReturn(Optional.empty());
-        when(userService.getCurrentUser()).thenReturn(new User());
+        lenient().when(userService.getCurrentUser()).thenReturn(new User());
         when(repository.save(any())).thenReturn(entity);
 
         assertDoesNotThrow(() -> returnService.save(entity));

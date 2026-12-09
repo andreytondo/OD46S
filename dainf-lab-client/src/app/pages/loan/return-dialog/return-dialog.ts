@@ -144,7 +144,8 @@ export class LoanReturnDialog implements OnInit {
         Validators.required,
       ],
       returnDate: [new Date(), Validators.required],
-      observation: [null],
+      // mesma observação do empréstimo: o que for salvo aqui atualiza o empréstimo e a saída
+      observation: [this.loan.observation ?? null],
     });
   }
 

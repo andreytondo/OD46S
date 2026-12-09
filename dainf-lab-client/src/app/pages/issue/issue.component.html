@@ -63,6 +63,11 @@
                 rows="3"
                 [autoResize]="true"
               ></textarea>
+              @if (form.get("observation")?.disabled) {
+                <small class="text-muted-color">
+                  Observação do empréstimo; para alterá-la, edite o empréstimo.
+                </small>
+              }
             </app-input-container>
           </div>
         </p-fieldset>

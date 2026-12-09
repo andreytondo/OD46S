@@ -47,7 +47,11 @@ public class ReturnService extends CrudService<Long, Return, ReturnRepository> {
         ItemListValidator.validateNoDuplicates(entity.getItems(), i -> i.getItem().getId());
 
         Return existing = entity.getId() != null ? repository.findById(entity.getId()).orElse(null) : null;
-        List<ReturnItem> oldItems = existing != null ? new ArrayList<>(existing.getItems()) : List.of();
+        // Cópias: o merge abaixo sobrescreve as instâncias gerenciadas com as quantidades novas,
+        // e o estoque precisa da diferença em relação às antigas.
+        List<ReturnItem> oldItems = existing != null
+                ? existing.getItems().stream().map(this::snapshot).toList()
+                : List.of();
         inventoryDiffService.validateChanges(oldItems, entity.getItems());
 
         Loan loan = resolveLoan(entity);
@@ -55,6 +59,7 @@ public class ReturnService extends CrudService<Long, Return, ReturnRepository> {
             throw new WarnException("Não é possível alterar o empréstimo de uma devolução existente.");
         }
         entity.setLoan(loan);
+        syncObservation(entity, loan);
         validateReturnQuantities(entity, loan);
 
         if (entity.getItems() != null) {
@@ -89,12 +94,44 @@ public class ReturnService extends CrudService<Long, Return, ReturnRepository> {
         return repository.findByLoanId(loanId);
     }
 
+    /**
+     * A observação é uma só para empréstimo, devolução e saída, e mora no empréstimo.
+     * Nulo mantém a atual; texto em branco apaga.
+     */
+    private void syncObservation(Return entity, Loan loan) {
+        String observation = entity.getObservation();
+        if (observation != null) {
+            loan.setObservation(observation.isBlank() ? null : observation);
+        }
+        entity.setObservation(loan.getObservation());
+    }
+
+    private ReturnItem snapshot(ReturnItem source) {
+        ReturnItem copy = new ReturnItem();
+        copy.setId(source.getId());
+        copy.setItem(source.getItem());
+        copy.setQuantityReturned(source.getQuantityReturned());
+        copy.setQuantityIssued(source.getQuantityIssued());
+        return copy;
+    }
+
+    /** Mantém a saída derivada da devolução, que só existe se houver quantidade baixada. */
     private void createIssue(Return entity) {
         Issue issue = findIssue(entity);
+        List<ReturnItem> issued = entity.getItems().stream()
+                .filter(i -> i.getQuantityIssued() != null && i.getQuantityIssued().signum() > 0)
+                .toList();
+        if (issued.isEmpty()) {
+            if (issue.getId() != null) {
+                issueRepository.delete(issue);
+            }
+            return;
+        }
+
         issue.setLoan(entity.getLoan());
         issue.setDate(Instant.now());
         issue.setUser(userService.getCurrentUser());
-        issue.setObservation("Registo criado a partir do empréstimo ID: " + entity.getLoan().getId());
+        issue.setObservation(Issue.observationFor(entity.getLoan()));
 
         List<IssueItem> items = issue.getItems();
         if (items == null) {
@@ -104,10 +141,7 @@ public class ReturnService extends CrudService<Long, Return, ReturnRepository> {
             items.clear();
         }
 
-        for (ReturnItem item : entity.getItems()) {
-            if (item.getQuantityIssued().compareTo(BigDecimal.ZERO) <= 0) {
-                continue;
-            }
+        for (ReturnItem item : issued) {
             IssueItem issueItem = new IssueItem();
             issueItem.setItem(item.getItem());
             issueItem.setQuantity(item.getQuantityIssued());

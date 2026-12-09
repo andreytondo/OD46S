@@ -9,10 +9,12 @@ import br.edu.utfpr.dainf.event.LoanCreatedEvent;
 import br.edu.utfpr.dainf.event.LoanOverdueEvent;
 import br.edu.utfpr.dainf.exception.WarnException;
 import br.edu.utfpr.dainf.dto.PendingItemDTO;
+import br.edu.utfpr.dainf.model.Issue;
 import br.edu.utfpr.dainf.model.Loan;
 import br.edu.utfpr.dainf.model.LoanItem;
 import br.edu.utfpr.dainf.model.Solicitation;
 import br.edu.utfpr.dainf.model.User;
+import br.edu.utfpr.dainf.repository.IssueRepository;
 import br.edu.utfpr.dainf.repository.LoanRepository;
 import br.edu.utfpr.dainf.repository.ReturnRepository;
 import br.edu.utfpr.dainf.search.request.SearchRequest;
@@ -44,8 +46,10 @@ public class LoanService extends CrudService<Long, Loan, LoanRepository> {
     private final UserService userService;
     private final ReturnRepository returnRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final IssueRepository issueRepository;
 
-    public LoanService(InventoryDiffService inventoryDiffService, ReturnRepository returnRepository, UserService userService, ApplicationEventPublisher eventPublisher) {
+    public LoanService(InventoryDiffService inventoryDiffService, ReturnRepository returnRepository, UserService userService, ApplicationEventPublisher eventPublisher, IssueRepository issueRepository) {
+        this.issueRepository = issueRepository;
         this.inventoryDiffService = inventoryDiffService;
         this.returnRepository = returnRepository;
         this.userService = userService;
@@ -117,6 +121,10 @@ public class LoanService extends CrudService<Long, Loan, LoanRepository> {
 
         inventoryDiffService.applyDiff(saved.getId(), oldItems, saved.getItems(), InventoryTransactionType.LOAN);
 
+        if (!isNew) {
+            issueRepository.findByLoan(saved)
+                    .ifPresent(issue -> issue.setObservation(Issue.observationFor(saved)));
+        }
         if (isNew) {
             eventPublisher.publishEvent(new LoanCreatedEvent(saved.getId()));
         }

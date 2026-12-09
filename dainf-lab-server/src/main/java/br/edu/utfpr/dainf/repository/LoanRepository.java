@@ -9,8 +9,10 @@ import br.edu.utfpr.dainf.model.LoanItem;
 import br.edu.utfpr.dainf.model.User;
 import br.edu.utfpr.dainf.shared.CrudRepository;
 import br.edu.utfpr.dainf.spec.LoanSpecExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -90,6 +92,14 @@ public interface LoanRepository extends CrudRepository<Long, Loan>, LoanSpecExec
 
     @Query("SELECT l FROM Loan l WHERE l.status <> br.edu.utfpr.dainf.enums.LoanStatus.COMPLETED AND l.deadline IS NOT NULL AND l.deadline < :now")
     List<Loan> findNonCompletedPastDeadline(@Param("now") Instant now);
+
+    @Query("SELECT l FROM Loan l WHERE l.status = br.edu.utfpr.dainf.enums.LoanStatus.ONGOING AND l.deadline >= :from AND l.deadline < :to")
+    List<Loan> findOngoingWithDeadlineBetween(@Param("from") Instant from, @Param("to") Instant to);
+
+    @Modifying
+    @Transactional
+    @Query("UPDATE Loan l SET l.reminderSentFor = :deadline WHERE l.id = :loanId")
+    void markReminderSent(@Param("loanId") Long loanId, @Param("deadline") LocalDate deadline);
 
     @Query(value = """
         SELECT

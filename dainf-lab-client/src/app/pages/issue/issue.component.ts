@@ -159,6 +159,10 @@ export class IssueComponent {
     this.form.patchValue({
       date: new Date(issue.date),
     });
+    // saída gerada por devolução espelha a observação do empréstimo; edita-se por lá
+    if (issue.loan) {
+      this.form.get('observation')?.disable();
+    }
 
     setTimeout(() => {
       this.issueItemForm.disable();
@@ -172,6 +176,7 @@ export class IssueComponent {
   }
 
   onCancel() {
+    this.form.get('observation')?.enable();
     this.issueItemForm.enable();
     this.form.get('borrower')?.enable();
 
