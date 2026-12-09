@@ -51,22 +51,31 @@ public class LoanMailService {
     }
 
     /**
-     * Lembrete de prazo próximo. Síncrono, ao contrário dos demais: quem chama só marca
-     * o empréstimo como avisado se o envio tiver dado certo.
+     * Lembrete de prazo próximo, num único e-mail com os itens pendentes de todos os empréstimos
+     * informados (do mesmo mutuário). Síncrono, ao contrário dos demais: quem chama só marca
+     * os empréstimos como avisados se o envio tiver dado certo.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
-    public boolean sendLoanReminder(Long loanId) {
-        Loan loan = findLoan(loanId);
-        if (loan == null) return false;
-        String email = borrowerEmail(loan);
+    public boolean sendLoanReminder(List<Long> loanIds) {
+        List<Loan> loans = loanIds.stream().map(this::findLoan).filter(Objects::nonNull).toList();
+        if (loans.isEmpty()) return false;
+        Loan first = loans.get(0);
+        String email = borrowerEmail(first);
         if (email == null) return false;
-        List<Map<String, Object>> pending = pendingItems(loan);
+
+        List<Map<String, Object>> pending = new ArrayList<>();
+        for (Loan loan : loans) {
+            for (Map<String, Object> item : pendingItems(loan)) {
+                Map<String, Object> line = new java.util.HashMap<>(item);
+                line.put("deadline", DATE_FORMATTER.format(loan.getDeadline()));
+                pending.add(line);
+            }
+        }
         if (pending.isEmpty()) return false;
 
         try {
             String content = mailService.buildTemplate("loan-reminder", Map.of(
-                    "borrowerName", loan.getBorrower().getNome(),
-                    "deadline", DATE_FORMATTER.format(loan.getDeadline()),
+                    "borrowerName", first.getBorrower().getNome(),
                     "items", pending
             ));
             mailService.send(Mail.builder()

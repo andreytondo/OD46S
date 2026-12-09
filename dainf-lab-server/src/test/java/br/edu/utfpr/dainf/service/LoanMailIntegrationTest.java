@@ -205,6 +205,26 @@ class LoanMailIntegrationTest {
     }
 
     @Test
+    void reminder_deadlineToday_isStillSent() {
+        loanService.save(longRunningLoan(Instant.now().plus(1, ChronoUnit.HOURS)));
+
+        reminderScheduler.sendDueReminders();
+
+        verify(mailService, times(1)).send(argThat(mail(REMINDER)));
+    }
+
+    @Test
+    void reminder_borrowerWithSeveralLoans_getsASingleEmail() {
+        loanService.save(longRunningLoan(deadlineInDays(3)));
+        loanService.save(longRunningLoan(deadlineInDays(5)));
+
+        reminderScheduler.sendDueReminders();
+        reminderScheduler.sendDueReminders();
+
+        verify(mailService, times(1)).send(argThat(mail(REMINDER)));
+    }
+
+    @Test
     void reminder_deadlineExtended_isSentAgainForTheNewDeadline() {
         Loan loan = loanService.save(longRunningLoan(deadlineInDays(3)));
         reminderScheduler.sendDueReminders();

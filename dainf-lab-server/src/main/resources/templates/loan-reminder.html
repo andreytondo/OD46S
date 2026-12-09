@@ -109,15 +109,12 @@
             <strong>Sala de Apoio</strong> está se aproximando.
         </p>
 
-        <div class="info-box">
-            <p><span class="label">Prazo de devolução:</span> <span th:text="${deadline}">-</span></p>
-        </div>
-
         <p><strong>Itens pendentes de devolução:</strong></p>
         <ul>
             <li th:each="item : ${items}">
                 <span th:text="${item.name}">Item</span>
-                — Qtd: <span th:text="${item.quantity}">0</span>
+                — Qtd: <span th:text="${item.quantity}">0</span><br/>
+                <small>Devolver até <span th:text="${item.deadline}">-</span></small>
             </li>
         </ul>
 

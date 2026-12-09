@@ -7,6 +7,9 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Avisa o mutuário uma semana antes do prazo. Olha a semana inteira, e não só o sétimo dia,
@@ -30,22 +33,32 @@ public class LoanReminderScheduler {
     @Scheduled(cron = "0 0 8 * * *", zone = ZONE_NAME)
     public void sendDueReminders() {
         LocalDate today = LocalDate.now(ZONE);
-        loanRepository.findOngoingWithDeadlineBetween(
-                        today.plusDays(1).atStartOfDay(ZONE).toInstant(),
+        Map<Long, List<Loan>> byBorrower = loanRepository.findOngoingWithDeadlineBetween(
+                        today.atStartOfDay(ZONE).toInstant(),
                         today.plusDays(DAYS_BEFORE_DEADLINE + 1).atStartOfDay(ZONE).toInstant())
-                .forEach(this::remind);
+                .stream()
+                .filter(this::needsReminder)
+                .filter(loan -> loan.getBorrower() != null)
+                .collect(Collectors.groupingBy(loan -> loan.getBorrower().getId()));
+
+        // Um e-mail por mutuário, mesmo com vários empréstimos.
+        byBorrower.values().forEach(loans -> {
+            if (loanMailService.sendLoanReminder(loans.stream().map(Loan::getId).toList())) {
+                loans.forEach(loan -> loanRepository.markReminderSent(loan.getId(), deadlineOf(loan)));
+            }
+        });
     }
 
-    private void remind(Loan loan) {
-        LocalDate deadline = loan.getDeadline().atZone(ZONE).toLocalDate();
+    private boolean needsReminder(Loan loan) {
+        LocalDate deadline = deadlineOf(loan);
         // Já avisado para este prazo (prorrogar o prazo gera um novo aviso).
-        if (deadline.equals(loan.getReminderSentFor())) return;
+        if (deadline.equals(loan.getReminderSentFor())) return false;
         // Empréstimo de até uma semana: o e-mail de registro já informou o prazo.
         LocalDate loanDate = loan.getLoanDate().atZone(ZONE).toLocalDate();
-        if (!deadline.minusDays(DAYS_BEFORE_DEADLINE).isAfter(loanDate)) return;
+        return deadline.minusDays(DAYS_BEFORE_DEADLINE).isAfter(loanDate);
+    }
 
-        if (loanMailService.sendLoanReminder(loan.getId())) {
-            loanRepository.markReminderSent(loan.getId(), deadline);
-        }
+    private LocalDate deadlineOf(Loan loan) {
+        return loan.getDeadline().atZone(ZONE).toLocalDate();
     }
 }
