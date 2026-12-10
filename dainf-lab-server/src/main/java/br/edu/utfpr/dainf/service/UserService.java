@@ -1,5 +1,6 @@
 package br.edu.utfpr.dainf.service;
 
+import br.edu.utfpr.dainf.dto.UserProfileDTO;
 import br.edu.utfpr.dainf.enums.LoanStatus;
 import br.edu.utfpr.dainf.enums.UserRole;
 import br.edu.utfpr.dainf.exception.WarnException;
@@ -21,6 +22,7 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.time.Instant;
@@ -52,24 +54,76 @@ public class UserService extends CrudService<Long, User, UserRepository> impleme
 
     @Override
     public User save(User user) {
-        // Keep existing password when updating without providing a new one
-        if (user.getId() != null && (user.getPassword() == null || user.getPassword().isBlank())) {
-            user.setPassword(repository.findById(user.getId())
-                    .orElseThrow(() -> new IllegalArgumentException("User not found"))
-                    .getPassword());
+        if (user.getId() != null) {
+            User existing = repository.findById(user.getId())
+                    .orElseThrow(() -> new IllegalArgumentException("User not found"));
+            if (user.getPassword() == null || user.getPassword().isBlank()) {
+                user.setPassword(existing.getPassword());
+            } else {
+                user.setPassword(passwordEncoder.encode(user.getPassword()));
+            }
+            if (user.getClearanceCode() == null) {
+                user.setClearanceCode(existing.getClearanceCode());
+                user.setClearanceDate(existing.getClearanceDate());
+            }
         } else {
             user.setPassword(passwordEncoder.encode(user.getPassword()));
         }
         return repository.save(user);
     }
 
-    public void register(User user) {
+    /**
+     * Permite que o usuário autenticado altere apenas seus próprios dados cadastrais
+     * (nome, telefone, RA/Siape e senha). E-mail, perfil e status permanecem inalterados.
+     */
+    @Transactional
+    public User updateProfile(UserProfileDTO profile) {
+        User current = getCurrentUser();
+        if (current == null || current.getId() == null) {
+            throw new WarnException("Usuário não autenticado.");
+        }
+        User user = repository.findById(current.getId())
+                .orElseThrow(() -> new WarnException("Usuário não encontrado."));
+
+        String documento = User.normalizeDocumento(profile.getDocumento());
+        if (documento != null && repository.existsByDocumentoNormalizedAndIdNot(documento, user.getId())) {
+            throw new WarnException("O RA/SIAPE informado já está cadastrado");
+        }
+
+        if (profile.getNewPassword() != null && !profile.getNewPassword().isBlank()) {
+            if (profile.getCurrentPassword() == null
+                    || !passwordEncoder.matches(profile.getCurrentPassword(), user.getPassword())) {
+                throw new WarnException("A senha atual informada está incorreta.");
+            }
+            user.setPassword(passwordEncoder.encode(profile.getNewPassword()));
+        }
+
+        user.setNome(profile.getNome());
+        user.setTelefone(profile.getTelefone());
+        user.setDocumento(documento);
+        return repository.save(user);
+    }
+
+    public boolean isPasswordValid(String email, String rawPassword) {
+        return repository.findByEmail(email)
+                .map(user -> passwordEncoder.matches(rawPassword, user.getPassword()))
+                .orElse(false);
+    }
+
+    /**
+     * Transacional: o INSERT é enviado ao banco (flush) antes do e-mail, então uma violação dos
+     * índices únicos falha logo; e se o envio do e-mail falhar, o cadastro é desfeito, permitindo
+     * que a pessoa tente de novo com os mesmos dados em vez de ficar com um registro "órfão".
+     */
+    @Transactional
+    public User register(User user) {
         user.setEnabled(false);
         user.setEmailVerificado(false);
         user.setEmailVerificationToken(UUID.randomUUID().toString());
         user.setEmailVerificationExpiresAt(Instant.now().plus(24, ChronoUnit.HOURS));
 
         User saved = save(user);
+        repository.flush();
 
         String mailContent = mailService.buildTemplate("email-verification", Map.of(
                 "nome", saved.getNome(),
@@ -81,6 +135,8 @@ public class UserService extends CrudService<Long, User, UserRepository> impleme
                 .to(List.of(saved.getEmail()))
                 .content(mailContent)
                 .build());
+
+        return saved;
     }
 
     public void confirmEmail(String token) {
@@ -89,7 +145,7 @@ public class UserService extends CrudService<Long, User, UserRepository> impleme
 
         if (user.getEmailVerificationExpiresAt() != null &&
                 user.getEmailVerificationExpiresAt().isBefore(Instant.now())) {
-            throw new WarnException("Token expirado. Solicite um novo cadastro.");
+            throw new WarnException("Token expirado. Solicite um novo link de confirmação de e-mail.");
         }
 
         user.setEmailVerificado(true);
@@ -97,6 +153,30 @@ public class UserService extends CrudService<Long, User, UserRepository> impleme
         user.setEmailVerificationToken(null);
         user.setEmailVerificationExpiresAt(null);
         repository.save(user);
+    }
+
+    public void resendEmailConfirmation(String email) {
+        User user = repository.findByEmail(email)
+                .orElseThrow(() -> new WarnException("Usuário não encontrado."));
+
+        if (user.isEmailVerificado()) {
+            throw new WarnException("E-mail já confirmado.");
+        }
+
+        user.setEmailVerificationToken(UUID.randomUUID().toString());
+        user.setEmailVerificationExpiresAt(Instant.now().plus(24, ChronoUnit.HOURS));
+        repository.save(user);
+
+        String mailContent = mailService.buildTemplate("email-verification", Map.of(
+                "nome", user.getNome(),
+                "linkConfirmacao", builConfirmationLink(user.getEmailVerificationToken())
+        ));
+
+        mailService.send(Mail.builder()
+                .subject("Confirmação de e-mail")
+                .to(List.of(user.getEmail()))
+                .content(mailContent)
+                .build());
     }
 
     @Override
@@ -191,12 +271,43 @@ public class UserService extends CrudService<Long, User, UserRepository> impleme
         if (authentication == null || !authentication.isAuthenticated()) {
             return null;
         }
-        return (User) authentication.getPrincipal();
+        Object principal = authentication.getPrincipal();
+        if (principal instanceof User user) {
+            return user;
+        }
+        if (principal instanceof UserDetails userDetails) {
+            return repository.findByEmail(userDetails.getUsername()).orElse(null);
+        }
+        return null;
     }
 
     public boolean hasPrivilegedAcess() {
-        String role = getCurrentUser().getRole().name();
-        return List.of(UserRole.ADMIN, UserRole.LAB_TECHNICIAN).contains(role);
+        User currentUser = getCurrentUser();
+        return currentUser != null && List.of(UserRole.ROLE_ADMIN, UserRole.ROLE_LAB_TECHNICIAN)
+                .contains(currentUser.getRole());
+    }
+
+    public void validateEnabled(User user) {
+        if (user == null || user.getId() == null) return;
+        User dbUser = findById(user.getId())
+                .orElseThrow(() -> new WarnException("Usuário não encontrado."));
+        if (!dbUser.isEnabled()) {
+            if (!dbUser.isEmailVerificado()) {
+                throw new WarnException("O usuário ainda não realizou a confirmação do cadastro via e-mail.");
+            }
+            throw new WarnException("Não é possível realizar operações para um usuário inativo.");
+        }
+    }
+
+    /**
+     * Impede novas solicitações (reservas/empréstimos) de quem possui empréstimo em atraso,
+     * até que as pendências sejam regularizadas.
+     */
+    public void validateNoOverdueLoans(User user) {
+        if (user == null || user.getId() == null) return;
+        if (loanRepository.existsByBorrowerIdAndStatus(user.getId(), LoanStatus.OVERDUE)) {
+            throw new WarnException("Existem itens em atraso para este usuário. Regularize as pendências (devolução) antes de solicitar novos itens.");
+        }
     }
 
     public Map<String, Object> validateClearance(String code) {

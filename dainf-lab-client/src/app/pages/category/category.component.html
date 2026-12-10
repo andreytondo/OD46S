@@ -56,7 +56,7 @@
 </ng-template>
 
 <ng-template #subcategoryFormTemplate>
-  <form [formGroup]="subcategoryForm" class="grid grid-cols-12 gap-4">
+  <div [formGroup]="subcategoryForm" class="grid grid-cols-12 gap-4">
     <app-input-container
       label="Descrição"
       class="col-span-12 md:col-span-6 lg:col-span-6"
@@ -75,7 +75,7 @@
     >
       <app-icon-select formControlName="icon"></app-icon-select>
     </app-input-container>
-  </form>
+  </div>
 </ng-template>
 
 <ng-template #subcategoryTemplate let-row>
@@ -90,6 +90,9 @@
 </ng-template>
 
 <ng-template #filters>
+  <app-input-container label="Código" class="col-span-12">
+    <input type="text" pInputText [(ngModel)]="idFilter" [ngModelOptions]="{ standalone: true }" />
+  </app-input-container>
   <app-input-container label="Descrição" class="col-span-12">
     <input
       type="text"

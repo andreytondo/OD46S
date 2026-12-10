@@ -1,17 +1,28 @@
 package br.edu.utfpr.dainf.service;
 
+import br.edu.utfpr.dainf.annotation.TransactsInventory;
 import br.edu.utfpr.dainf.enums.InventoryTransactionType;
-import br.edu.utfpr.dainf.enums.UserRole;
 import br.edu.utfpr.dainf.enums.LoanStatus;
+import br.edu.utfpr.dainf.enums.UserRole;
+import br.edu.utfpr.dainf.event.LoanCompletedEvent;
+import br.edu.utfpr.dainf.event.LoanCreatedEvent;
+import br.edu.utfpr.dainf.event.LoanOverdueEvent;
+import br.edu.utfpr.dainf.exception.WarnException;
+import br.edu.utfpr.dainf.dto.PendingItemDTO;
+import br.edu.utfpr.dainf.model.Issue;
 import br.edu.utfpr.dainf.model.Loan;
 import br.edu.utfpr.dainf.model.LoanItem;
 import br.edu.utfpr.dainf.model.Solicitation;
 import br.edu.utfpr.dainf.model.User;
+import br.edu.utfpr.dainf.repository.IssueRepository;
 import br.edu.utfpr.dainf.repository.LoanRepository;
+import br.edu.utfpr.dainf.repository.ReturnRepository;
 import br.edu.utfpr.dainf.search.request.SearchRequest;
 import br.edu.utfpr.dainf.search.request.filter.SearchFilter;
-import br.edu.utfpr.dainf.repository.ReturnRepository;
 import br.edu.utfpr.dainf.shared.CrudService;
+import br.edu.utfpr.dainf.shared.ItemListValidator;
+import jakarta.transaction.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.security.access.AccessDeniedException;
@@ -20,20 +31,29 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 @Service
 public class LoanService extends CrudService<Long, Loan, LoanRepository> {
 
-    private final InventoryService inventoryService;
+    private static final ZoneId LOAN_ZONE = ZoneId.of("America/Sao_Paulo");
+
+    private final InventoryDiffService inventoryDiffService;
     private final UserService userService;
     private final ReturnRepository returnRepository;
+    private final ApplicationEventPublisher eventPublisher;
+    private final IssueRepository issueRepository;
 
-    public LoanService(InventoryService inventoryService, ReturnRepository returnRepository, UserService userService) {
-        this.inventoryService = inventoryService;
+    public LoanService(InventoryDiffService inventoryDiffService, ReturnRepository returnRepository, UserService userService, ApplicationEventPublisher eventPublisher, IssueRepository issueRepository) {
+        this.issueRepository = issueRepository;
+        this.inventoryDiffService = inventoryDiffService;
         this.returnRepository = returnRepository;
         this.userService = userService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -58,11 +78,29 @@ public class LoanService extends CrudService<Long, Loan, LoanRepository> {
         return super.search(request);
     }
 
+    public Optional<Loan> findByIdForRead(Long id) {
+        return repository.findById(id).map(loan -> {
+            validateAccess(loan);
+            return loan;
+        });
+    }
+
     @Override
+    @Transactional
+    @TransactsInventory(type = InventoryTransactionType.LOAN)
     public Loan save(Loan entity) {
+        ItemListValidator.validateNoDuplicates(entity.getItems(), i -> i.getItem().getId());
         validateAccess(entity);
+        if (entity.getId() == null) {
+            userService.validateEnabled(entity.getBorrower());
+            userService.validateNoOverdueLoans(entity.getBorrower());
+        }
+        boolean isNew = entity.getId() == null;
         if (entity.getLoanDate() == null) {
             entity.setLoanDate(Instant.now());
+        }
+        if (entity.getDeadline() != null && entity.getDeadline().isBefore(entity.getLoanDate())) {
+            throw new WarnException("O prazo de devolução não pode ser anterior à data do empréstimo.");
         }
         if (entity.getId() != null && entity.getStatus() == null) {
             repository.findById(entity.getId()).ifPresent(dbLoan -> entity.setStatus(dbLoan.getStatus()));
@@ -71,14 +109,25 @@ public class LoanService extends CrudService<Long, Loan, LoanRepository> {
             entity.setStatus(LoanStatus.ONGOING);
         }
 
-        if (entity.getItems() != null) {
-            for (LoanItem item : entity.getItems()) {
-                item.setLoan(entity);
-                inventoryService.handleTransaction(item.getItem(), item.getQuantity(), InventoryTransactionType.LOAN);
-            }
+        Loan existing = entity.getId() != null ? repository.findById(entity.getId()).orElse(null) : null;
+        List<LoanItem> oldItems = existing != null ? new ArrayList<>(existing.getItems()) : List.of();
+        inventoryDiffService.validateChanges(oldItems, entity.getItems());
+
+        for (LoanItem item : entity.getItems()) {
+            item.setLoan(entity);
         }
 
         Loan saved = super.save(entity);
+
+        inventoryDiffService.applyDiff(saved.getId(), oldItems, saved.getItems(), InventoryTransactionType.LOAN);
+
+        if (!isNew) {
+            issueRepository.findByLoan(saved)
+                    .ifPresent(issue -> issue.setObservation(Issue.observationFor(saved)));
+        }
+        if (isNew) {
+            eventPublisher.publishEvent(new LoanCreatedEvent(saved.getId()));
+        }
         return refreshStatus(saved);
     }
 
@@ -110,6 +159,14 @@ public class LoanService extends CrudService<Long, Loan, LoanRepository> {
         return repository.findHistoryByItem(itemId);
     }
 
+    public List<PendingItemDTO> getPendingItemsForBorrower(Long borrowerId) {
+        User currentUser = userService.getCurrentUser();
+        if (!Objects.equals(currentUser.getId(), borrowerId) && !userService.hasPrivilegedAcess()) {
+            throw new AccessDeniedException("Você não tem acesso para este registro");
+        }
+        return repository.findPendingItemsByBorrower(borrowerId);
+    }
+
     public Loan refreshStatus(Loan loan) {
         if (loan == null || loan.getId() == null) {
             return loan;
@@ -120,10 +177,17 @@ public class LoanService extends CrudService<Long, Loan, LoanRepository> {
             return loan;
         }
 
+        LoanStatus previousStatus = persistedLoan.getStatus();
         LoanStatus newStatus = resolveStatus(persistedLoan);
-        if (newStatus != persistedLoan.getStatus()) {
+        if (newStatus != previousStatus) {
             persistedLoan.setStatus(newStatus);
-            return repository.save(persistedLoan);
+            Loan updated = repository.save(persistedLoan);
+            if (newStatus == LoanStatus.COMPLETED) {
+                eventPublisher.publishEvent(new LoanCompletedEvent(updated.getId()));
+            } else if (newStatus == LoanStatus.OVERDUE) {
+                eventPublisher.publishEvent(new LoanOverdueEvent(updated.getId()));
+            }
+            return updated;
         }
         return persistedLoan;
     }
@@ -145,8 +209,12 @@ public class LoanService extends CrudService<Long, Loan, LoanRepository> {
         }
 
         Instant deadline = loan.getDeadline();
-        if (deadline != null && Instant.now().isAfter(deadline)) {
-            return LoanStatus.OVERDUE;
+        if (deadline != null) {
+            LocalDate deadlineDate = deadline.atZone(LOAN_ZONE).toLocalDate();
+            LocalDate today = LocalDate.now(LOAN_ZONE);
+            if (today.isAfter(deadlineDate)) {
+                return LoanStatus.OVERDUE;
+            }
         }
         return LoanStatus.ONGOING;
     }

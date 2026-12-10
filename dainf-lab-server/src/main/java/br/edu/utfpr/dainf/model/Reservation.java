@@ -28,13 +28,14 @@ public class Reservation implements Identifiable<Long> {
     @Column(name = "description")
     private String description;
 
-    @Column(name = "observation")
+    @Column(name = "observation", columnDefinition = "text")
     private String observation;
 
     @Column(name = "reservation_date")
     @NotNull(message = "Deve ser informado a data de reserva.")
     private Instant reservationDate;
 
+    @NotNull(message = "Deve ser informada a data de retirada.")
     @Column(name = "withdrawal_date")
     private Instant withdrawalDate;
 

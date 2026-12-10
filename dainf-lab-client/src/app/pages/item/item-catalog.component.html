@@ -28,11 +28,45 @@
     </div>
 
     @if (loading()) {
-      <div class="p-4 text-center">
-          <i class="pi pi-spin pi-spinner text-4xl text-blue-500"></i>
-          <p class="mt-2 text-muted-color">Carregando itens...</p>
-      </div>
-    } 
+      @if (layout === 'grid') {
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          @for (_ of skeletonItems; track $index) {
+            <div class="p-4 border border-surface-200 dark:border-surface-700 rounded-lg bg-surface-0 dark:bg-surface-900 flex flex-col gap-3">
+              <div class="flex justify-between items-center">
+                <p-skeleton width="5rem" height="1rem" />
+                <p-skeleton width="4rem" height="1.5rem" borderRadius="1rem" />
+              </div>
+              <p-skeleton height="10rem" borderRadius="8px" />
+              <p-skeleton width="75%" height="1.25rem" />
+              <p-skeleton width="90%" height="0.875rem" />
+              <p-skeleton width="90%" height="0.875rem" />
+              <div class="pt-3 border-t border-surface-200 dark:border-surface-700 flex items-center justify-between">
+                <p-skeleton width="3rem" height="1.75rem" />
+                <p-skeleton width="7rem" height="2rem" borderRadius="6px" />
+              </div>
+            </div>
+          }
+        </div>
+      } @else {
+        <div class="flex flex-col gap-3">
+          @for (_ of skeletonItems; track $index) {
+            <div class="flex items-center p-4 gap-6 rounded-lg border border-surface-200 dark:border-surface-700">
+              <p-skeleton width="8rem" height="8rem" borderRadius="8px" styleClass="flex-shrink-0" />
+              <div class="flex-grow flex flex-col gap-2">
+                <p-skeleton width="50%" height="1.25rem" />
+                <p-skeleton width="30%" height="1rem" />
+                <p-skeleton width="80%" height="0.875rem" />
+                <p-skeleton width="65%" height="0.875rem" />
+              </div>
+              <div class="flex flex-col gap-2 items-end min-w-[140px]">
+                <p-skeleton width="3rem" height="2rem" />
+                <p-skeleton width="8rem" height="2rem" borderRadius="6px" />
+              </div>
+            </div>
+          }
+        </div>
+      }
+    }
     @else if (items().length === 0) {
       <div class="empty-state text-center p-12">
           <i class="pi pi-box text-6xl mb-4 text-muted-color"></i>
@@ -41,7 +75,7 @@
       </div>
     }
 
-    @if (items().length > 0) {
+    @if (!loading() && items().length > 0) {
       
       @if (layout === 'grid') {
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -75,9 +109,10 @@
                               <div class="text-lg font-bold text-surface-900 dark:text-surface-0 leading-tight line-clamp-2" [pTooltip]="item.name">
                                   {{ item.name }}
                               </div>
-                              <div class="text-sm text-muted-color line-clamp-2 min-h-[2.5em]" [pTooltip]="item.description">
+                              <div class="text-sm text-muted-color line-clamp-2 min-h-[2.5em] whitespace-pre-line">
                                   {{ item.description || "Sem descrição." }}
                               </div>
+                              <p-button label="Ver detalhes" icon="pi pi-eye" [text]="true" size="small" styleClass="p-0 w-fit" (onClick)="openDetails(item)"></p-button>
                           </div>
 
                           <div class="pt-3 border-t border-surface-200 dark:border-surface-700 flex items-center justify-between gap-2">
@@ -121,9 +156,10 @@
                               <i class="pi pi-tag"></i>
                               <span>{{ item?.category?.description }}</span>
                           </div>
-                          <div class="text-muted-color text-sm line-clamp-2 md:line-clamp-none">
+                          <div class="text-muted-color text-sm line-clamp-2 whitespace-pre-line">
                               {{ item.description }}
                           </div>
+                          <p-button label="Ver detalhes" icon="pi pi-eye" [text]="true" size="small" styleClass="p-0" (onClick)="openDetails(item)"></p-button>
                       </div>
 
                       <div class="flex flex-col gap-3 min-w-[140px] items-center md:items-end">
@@ -139,6 +175,40 @@
       }
 
     }
+
+    <p-dialog
+      [header]="selectedItem()?.name ?? ''"
+      [visible]="detailsVisible()"
+      (visibleChange)="onDetailsVisibleChange($event)"
+      [modal]="true"
+      [dismissableMask]="true"
+      [draggable]="false"
+      [style]="{ width: '40rem', maxWidth: '95vw' }"
+    >
+      @if (selectedItem(); as item) {
+        <div class="flex flex-col gap-4">
+          <div class="image-container relative flex items-center justify-center">
+            @if (hasImage(item)) {
+              <img [src]="getImageUrl(item)" class="product-image" [alt]="item.name" />
+            } @else {
+              <i class="pi pi-image text-4xl text-muted-color"></i>
+            }
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <span class="flex items-center gap-1 text-muted-color text-sm uppercase font-bold">
+              <i class="pi pi-tag"></i> {{ item.category?.description || 'Geral' }}
+            </span>
+            <p-tag [value]="getStockStatus(item)" [severity]="getSeverity(item)"></p-tag>
+            <span class="text-sm text-muted-color">Disponível: <strong>{{ item.quantity }}</strong></span>
+          </div>
+          <div class="text-sm whitespace-pre-line break-words" data-testid="item-full-description">{{ item.description || 'Sem descrição.' }}</div>
+        </div>
+      }
+      <ng-template pTemplate="footer">
+        <p-button label="Fechar" severity="secondary" (onClick)="closeDetails()"></p-button>
+        <p-button icon="pi pi-cart-plus" label="Adicionar ao carrinho" [disabled]="!selectedItem() || selectedItem()!.quantity === 0" (onClick)="addSelectedToCart()"></p-button>
+      </ng-template>
+    </p-dialog>
 
     @if (totalRecords() > 0) {
       <p-paginator

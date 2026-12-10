@@ -35,6 +35,11 @@ public class MenuConfig {
                     .allowedRoles(Set.of(UserRole.ROLE_ADMIN, UserRole.ROLE_LAB_TECHNICIAN))
                     .build()),
 
+            Map.entry("inventory-history", MenuItemDTO.builder()
+                    .label("Histórico de Estoque").icon("pi pi-history").routerLink("inventory-history")
+                    .allowedRoles(Set.of(UserRole.ROLE_ADMIN, UserRole.ROLE_LAB_TECHNICIAN))
+                    .build()),
+
             Map.entry("reservation", MenuItemDTO.builder()
                     .label("Reserva").icon("pi pi-calendar").routerLink("reservation")
                     .allowedRoles(Set.of(
@@ -83,9 +88,27 @@ public class MenuConfig {
                     .allowedRoles(Set.of(UserRole.ROLE_ADMIN, UserRole.ROLE_LAB_TECHNICIAN))
                     .build()),
 
+            Map.entry("group", MenuItemDTO.builder()
+                    .label("Grupos").icon("pi pi-sitemap").routerLink("group")
+                    .allowedRoles(Set.of(UserRole.ROLE_ADMIN, UserRole.ROLE_LAB_TECHNICIAN))
+                    .build()),
+
             Map.entry("config", MenuItemDTO.builder()
                     .label("Configurações").icon("pi pi-cog").routerLink("configuration")
                     .allowedRoles(Set.of(UserRole.ROLE_ADMIN))
+                    .build()),
+
+            Map.entry("audit", MenuItemDTO.builder()
+                    .label("Auditoria").icon("pi pi-history").routerLink("audit")
+                    .allowedRoles(Set.of(UserRole.ROLE_ADMIN))
+                    .build()),
+
+            Map.entry("about", MenuItemDTO.builder()
+                    .label("Sobre").icon("pi pi-info-circle").routerLink("about")
+                    .allowedRoles(Set.of(
+                            UserRole.ROLE_ADMIN,
+                            UserRole.ROLE_LAB_TECHNICIAN
+                    ))
                     .build())
     );
 
@@ -100,7 +123,8 @@ public class MenuConfig {
                         .items(List.of(
                                 baseItems.get("loan"),
                                 baseItems.get("issue"),
-                                baseItems.get("reservation")
+                                baseItems.get("reservation"),
+                                baseItems.get("inventory-history")
                         ))
                         .build(),
                 MenuItemDTO.builder()
@@ -116,13 +140,16 @@ public class MenuConfig {
                                 baseItems.get("item"),
                                 baseItems.get("category"),
                                 baseItems.get("supplier"),
-                                baseItems.get("user")
+                                baseItems.get("user"),
+                                baseItems.get("group")
                         ))
                         .build(),
                 MenuItemDTO.builder()
                         .label("Sistema")
                         .items(List.of(
-                                baseItems.get("config")
+                                baseItems.get("config"),
+                                baseItems.get("audit"),
+                                baseItems.get("about")
                         ))
                         .build()
         );

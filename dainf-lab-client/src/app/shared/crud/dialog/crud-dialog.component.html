@@ -4,7 +4,7 @@
   [header]="config()?.title"
   [modal]="true"
   (onHide)="cancel()"
-  [style]="{ 'max-width': '75vw' }"
+  [style]="{ 'max-width': config()?.dialogWidth ?? '75vw', 'width': config()?.dialogWidth ?? '75vw' }"
 >
   <ng-template #content>
     <ng-container *ngTemplateOutlet="formTemplate()"></ng-container>
@@ -16,6 +16,7 @@
       severity="secondary"
       variant="outlined"
       icon="pi pi-times"
+      [disabled]="loadingSave()"
       (onClick)="cancel()"
     />
     @if (config()?.allowUpdate !== false) {
@@ -23,6 +24,8 @@
         label="Salvar"
         severity="success"
         icon="pi pi-check"
+        [loading]="loadingSave()"
+        [disabled]="loadingSave()"
         (onClick)="save()"
       />
     }

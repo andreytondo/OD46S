@@ -1,6 +1,7 @@
 package br.edu.utfpr.dainf.service;
 
 import br.edu.utfpr.dainf.enums.InventoryTransactionType;
+import br.edu.utfpr.dainf.inventory.InventoryLineItem;
 import br.edu.utfpr.dainf.inventory.TransactionFactory;
 import br.edu.utfpr.dainf.inventory.TransactionProcessor;
 import br.edu.utfpr.dainf.inventory.auditor.TransactionAuditor;
@@ -14,14 +15,19 @@ import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @Service
 public class InventoryService extends CrudService<Long, Inventory, InventoryRepository> {
 
     private final TransactionAuditor auditor;
+    private final ItemLifecycleService lifecycle;
+    private final ConfigurationService configurationService;
 
-    public InventoryService(TransactionAuditor auditor) {
+    public InventoryService(TransactionAuditor auditor, ConfigurationService configurationService, ItemLifecycleService lifecycle) {
         this.auditor = auditor;
+        this.lifecycle = lifecycle;
+        this.configurationService = configurationService;
     }
 
     /**
@@ -37,16 +43,23 @@ public class InventoryService extends CrudService<Long, Inventory, InventoryRepo
      */
     @Transactional
     public void handleTransaction(Item item, BigDecimal quantity, InventoryTransactionType type) {
+        handleTransaction(item, quantity, type, null);
+    }
+
+    @Transactional
+    public void handleTransaction(Item item, BigDecimal quantity, InventoryTransactionType type, Long referenceId) {
+        lifecycle.requireActive(item.getId());
         Inventory inventory = findByItem(item);
 
         TransactionProcessor processor = createProcessor(type);
-        processor.process(inventory, quantity, type);
+        processor.process(inventory, quantity, type, referenceId);
 
         save(inventory);
     }
 
     @Transactional
     public void undoTransaction(Item item, BigDecimal oldQuantity, InventoryTransactionType oldType) {
+        lifecycle.requireActive(item.getId());
         Inventory inventory = findByItem(item);
 
         InventoryTransactionType reverseType = TransactionFactory.reverseType(oldType);
@@ -63,6 +76,17 @@ public class InventoryService extends CrudService<Long, Inventory, InventoryRepo
             InventoryTransactionType type,
             BigDecimal newQty
     ) {
+        updateTransaction(item, oldQty, type, newQty, null);
+    }
+
+    @Transactional
+    public void updateTransaction(
+            Item item,
+            BigDecimal oldQty,
+            InventoryTransactionType type,
+            BigDecimal newQty,
+            Long referenceId
+    ) {
         oldQty = defaultZero(oldQty);
         newQty = defaultZero(newQty);
 
@@ -77,17 +101,29 @@ public class InventoryService extends CrudService<Long, Inventory, InventoryRepo
 
         // Case 2: Was 0, now >0 → apply new
         if (!oldHas && newHas) {
-            handleTransaction(item, newQty, type);
+            handleTransaction(item, newQty, type, referenceId);
             return;
         }
 
         // Case 3: Was >0, now >0 and changed → update
         if (oldHas && oldQty.compareTo(newQty) != 0) {
             undoTransaction(item, oldQty, type);
-            handleTransaction(item, newQty, type);
+            handleTransaction(item, newQty, type, referenceId);
         }
 
         // Case 4: both 0 → do nothing
+    }
+
+    /**
+     * Records an audit trail entry for a transaction that does not affect the
+     * inventory balance (e.g. an ISSUE derived from a loan return, whose quantity
+     * was already deducted by the original LOAN transaction).
+     */
+    @Transactional
+    public void auditOnly(Item item, BigDecimal quantity, InventoryTransactionType type, Long referenceId) {
+        Inventory inventory = findByItem(item);
+        Transaction transaction = TransactionFactory.create(type);
+        auditor.audit(inventory, quantity, transaction, type, referenceId);
     }
 
     /**
@@ -102,8 +138,14 @@ public class InventoryService extends CrudService<Long, Inventory, InventoryRepo
      */
     private TransactionProcessor createProcessor(InventoryTransactionType type) {
         Transaction transaction = TransactionFactory.create(type);
-        TransactionValidator validator = TransactionFactory.createValidators(type);
+        boolean useMinimumStockValidator = configurationService.get().isUseMinimumStockValidator();
+        TransactionValidator validator = TransactionFactory.createValidators(type, useMinimumStockValidator);
         return new TransactionProcessor(transaction, validator, auditor);
+    }
+
+    public void validateChanges(List<? extends InventoryLineItem> oldItems,
+                                List<? extends InventoryLineItem> newItems) {
+        lifecycle.validateChanges(oldItems, newItems);
     }
 
     private BigDecimal defaultZero(BigDecimal value) {

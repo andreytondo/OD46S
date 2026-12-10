@@ -66,7 +66,7 @@
 </ng-template>
 
 <ng-template #purchaseItemFormTemplate>
-  <form
+  <div
     [formGroup]="purchaseItemForm"
     class="grid grid-cols-12 gap-x-6 gap-y-4 items-center"
   >
@@ -81,11 +81,14 @@
     <app-input-container label="Quantidade" class="col-span-6 md:col-span-3">
       <p-inputNumber locale="pt-BR" formControlName="quantity"></p-inputNumber>
     </app-input-container>
-  </form>
+  </div>
 </ng-template>
 
 <ng-template #filters>
   <div class="grid grid-cols-12 gap-4">
+    <app-input-container label="Código" class="col-span-12">
+      <input type="text" pInputText [(ngModel)]="idFilter" />
+    </app-input-container>
     <app-input-container label="Data da Compra" class="col-span-12">
       <p-datepicker
         [(ngModel)]="dateFilter"

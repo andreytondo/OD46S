@@ -2,7 +2,7 @@
   #crud
   [columns]="cols"
   [service]="loanService"
-  [config]="config"
+  [config]="config()"
   [form]="form"
   [formTemplate]="crudForm"
   [filtersTemplate]="filters"
@@ -11,7 +11,28 @@
   (cancelClick)="onCancel()"
   [actionsTemplate]="actions"
   [allowCreation]="hasAdvancedPrivileges()"
+  [templateMap]="templateMap"
+  [toolbarExtraTemplate]="pendingItemsButton"
 ></app-crud>
+
+<ng-template #pendingItemsButton>
+  @if (hasAdvancedPrivileges()) {
+    <p-button
+      label="Pendências"
+      icon="pi pi-list"
+      severity="warn"
+      (onClick)="openPendingItemsDialog()"
+    />
+  }
+</ng-template>
+
+<ng-template #statusTemplate let-row>
+  <p-tag
+    [value]="labelValue.transform(row.status, status)"
+    [severity]="statusSeverity(row.status)"
+    [icon]="statusIcon(row.status)"
+  ></p-tag>
+</ng-template>
 
 <ng-template #crudForm>
   <div class="p-fluid p-4">
@@ -76,6 +97,14 @@
 
 <ng-template #actions let-row>
   <p-button
+    icon="pi pi-eye"
+    class="mr-2"
+    severity="secondary"
+    pTooltip="Ver empréstimo"
+    *ngIf="!hasAdvancedPrivileges()"
+    (click)="openView(row)"
+  ></p-button>
+  <p-button
     icon="pi pi-pencil"
     class="mr-2"
     severity="secondary"
@@ -92,7 +121,7 @@
 </ng-template>
 
 <ng-template #loanItensFormTemplate>
-  <form
+  <div
     [formGroup]="loanItensForm"
     class="grid grid-cols-12 min-w-0 gap-4 pb-5"
   >
@@ -109,14 +138,17 @@
       label="Quantidade"
       class="col-span-4 md:col-span-6 lg:col-span-3"
     >
-      <p-input-number locale="pt-BR" mode="decimal" formControlName="quantity">
+      <p-input-number locale="pt-BR" mode="decimal" [min]="1" formControlName="quantity">
       </p-input-number>
     </app-input-container>
-  </form>
+  </div>
 </ng-template>
 
 <ng-template #filters>
   <div class="grid grid-cols-12 gap-4">
+    <app-input-container label="Código" class="col-span-12">
+      <input type="text" pInputText [(ngModel)]="idFilter" />
+    </app-input-container>
     <app-input-container label="Data do empréstimo" class="col-span-12">
       <p-datepicker dateFormat="dd/mm/yy" [(ngModel)]="loanDateFilter" />
     </app-input-container>

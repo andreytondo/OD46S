@@ -65,7 +65,7 @@ export class PurchaseSolicitationComponent {
     date: [new Date(), Validators.required],
     user: [null],
     observation: [null],
-    items: [[]],
+    items: [[], [Validators.required, Validators.minLength(1)]],
   });
 
   purchaseItemForm: FormGroup = this.formBuilder.group({
@@ -92,8 +92,11 @@ export class PurchaseSolicitationComponent {
 
   dateFilter = model<string | undefined>();
   userFilter = model<User | undefined>();
+  idFilter = model<string | undefined>();
   searchRequest = computed<SearchRequest>(() => {
     const filters: SearchFilter[] = [];
+    if (this.idFilter())
+      filters.push({ field: 'id', value: this.idFilter(), type: 'EQUALS' });
 
     if (this.dateFilter()) {
       filters.push({

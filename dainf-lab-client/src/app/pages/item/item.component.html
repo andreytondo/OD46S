@@ -8,7 +8,26 @@
   [formTemplate]="crudForm"
   [filtersTemplate]="filters"
   [searchRequest]="searchRequest()"
+  [templateMap]="templateMap"
 ></app-crud>
+
+<ng-template #restrictedTemplate let-row>
+  @if (row.restricted) {
+    <p-tag value="Restrito" severity="warn" />
+  } @else {
+    <p-tag value="Comum" severity="secondary" />
+  }
+</ng-template>
+
+<ng-template #groupsTemplate let-row>
+  <div class="flex flex-wrap gap-1">
+    @for (group of row.groups; track group.id) {
+      <p-tag [value]="group.name" severity="info" />
+    } @empty {
+      <span class="text-muted-color">Público</span>
+    }
+  </div>
+</ng-template>
 
 <ng-template #crudForm>
   <form [formGroup]="form" class="grid grid-cols-12 gap-4">
@@ -28,20 +47,22 @@
 
     <app-input-container
       label="Descrição"
-      class="col-span-12 md:col-span-6 lg:col-span-4"
+      class="col-span-12"
     >
-      <input
-        type="text"
-        pInputText
+      <textarea
+        pTextarea
         id="description"
         formControlName="description"
+        rows="5"
+        [autoResize]="true"
         fluid
-      />
+        placeholder="Especificações técnicas, acessórios, observações de uso..."
+      ></textarea>
     </app-input-container>
 
     <app-input-container
       label="Tipo"
-      class="col-span-12 md:col-span-6 lg:col-span-3"
+      class="col-span-12 md:col-span-6 lg:col-span-4"
     >
       <app-static-select
         [options]="itemTypeOptions"
@@ -95,6 +116,50 @@
       <input type="text" pInputText id="siorg" formControlName="siorg" fluid />
     </app-input-container>
 
+    @if (form.get("type")?.value === "CONSUMABLE") {
+      <app-input-container
+        label="Localização"
+        class="col-span-12 md:col-span-6 lg:col-span-4"
+      >
+        <input type="text" pInputText id="location" formControlName="location" fluid />
+      </app-input-container>
+    }
+
+    <p-fieldset
+      legend="Visibilidade e permissionamento"
+      class="col-span-12"
+    >
+      <div class="grid grid-cols-12 gap-4 pt-4">
+        <app-input-container
+          label="Uso restrito"
+          class="col-span-12 md:col-span-4"
+        >
+          <p-toggleswitch class="mt-2" formControlName="restricted" />
+          <small class="text-muted-color">
+            Oculto para alunos e professores; somente o laboratório pode emprestar.
+          </small>
+        </app-input-container>
+
+        <app-input-container
+          label="Visível para grupos"
+          class="col-span-12 md:col-span-8"
+        >
+          <p-multiselect
+            [options]="groups()"
+            optionLabel="name"
+            dataKey="id"
+            formControlName="groups"
+            display="chip"
+            [filter]="true"
+            placeholder="Selecione os grupos"
+            appendTo="body"
+            class="w-full"
+          />
+          <small class="text-muted-color">Vazio = visível para todos</small>
+        </app-input-container>
+      </div>
+    </p-fieldset>
+
     <app-input-container label="Fotos" class="col-span-12">
       <app-photo-attachment
         [service]="storageService"
@@ -115,7 +180,7 @@
         </app-subitem-form>
       </p-fieldset>
     }
-    
+
     @if (form.get('id')?.value) {
       <p-fieldset legend="Empréstimos Ativos" class="col-span-12">
         <p class="mb-3">
@@ -133,7 +198,7 @@
 </ng-template>
 
 <ng-template #assetFormTemplate>
-  <form [formGroup]="assetForm" class="grid grid-cols-12 gap-4">
+  <div [formGroup]="assetForm" class="grid grid-cols-12 gap-4">
     <app-input-container
       label="Patrimônio"
       class="col-span-12 md:col-span-6 lg:col-span-3"
@@ -152,12 +217,42 @@
     >
       <input type="text" pInputText id="location" formControlName="location" />
     </app-input-container>
-  </form>
+  </div>
 </ng-template>
 
 <ng-template #filters>
-  <app-input-container label="Nome" class="col-span-12">
-    <input type="text" pInputText id="name" [(ngModel)]="nameFilter" fluid />
+  <div class="grid grid-cols-12 gap-6">
+    <app-input-container label="Situação" class="col-span-12">
+      <app-static-select [options]="activeOptions" [(ngModel)]="activeFilter"></app-static-select>
+    </app-input-container>
+    <app-input-container label="Saldo" class="col-span-12">
+      <app-static-select [options]="stockOptions" [(ngModel)]="stockFilter"></app-static-select>
+    </app-input-container>
+    <app-input-container label="Código" class="col-span-12">
+      <input type="text" pInputText [(ngModel)]="idFilter" fluid />
+    </app-input-container>
+    <app-input-container label="Nome" class="col-span-12">
+      <input type="text" pInputText id="name" [(ngModel)]="nameFilter" fluid />
+    </app-input-container>
+
+  <app-input-container label="Uso restrito" class="col-span-12">
+    <app-static-select
+      [options]="restrictedOptions"
+      [(ngModel)]="restrictedFilter"
+    ></app-static-select>
+  </app-input-container>
+
+  <app-input-container label="Grupo" class="col-span-12">
+    <p-select
+      [options]="groups()"
+      [(ngModel)]="groupFilter"
+      optionLabel="name"
+      dataKey="id"
+      placeholder="Todos"
+      [showClear]="true"
+      appendTo="body"
+      class="w-full"
+    />
   </app-input-container>
 
   <app-input-container label="Tipo" class="col-span-12">
@@ -167,42 +262,59 @@
     ></app-static-select>
   </app-input-container>
 
-  <app-input-container label="Categoria" class="col-span-12">
-    <app-category-select [(ngModel)]="categoryFilter"></app-category-select>
-  </app-input-container>
+    <app-input-container label="Categoria" class="col-span-12">
+      <app-category-select [(ngModel)]="categoryFilter"></app-category-select>
+    </app-input-container>
 
-  <app-input-container label="Siorg" class="col-span-12">
-    <input type="text" pInputText id="siorg" [(ngModel)]="siorgFilter" fluid />
-  </app-input-container>
+    <app-input-container label="Siorg" class="col-span-12">
+      <input type="text" pInputText id="siorg" [(ngModel)]="siorgFilter" fluid />
+    </app-input-container>
 
-  <app-input-container label="Localização" class="col-span-12">
-    <input type="text" pInputText id="location" [(ngModel)]="locationFilter" />
-  </app-input-container>
+    <app-input-container label="Localização" class="col-span-12">
+      <input type="text" pInputText id="location" [(ngModel)]="locationFilter" />
+    </app-input-container>
+  </div>
 </ng-template>
 
 <ng-template #customActions let-row>
-  <p-button
-    icon="pi pi-cart-plus"
-    pTooltip="Adicionar ao Carrinho"
-    styleClass="mr-2"
-    tooltipPosition="left"
-    (click)="addToCart(row)"
-  ></p-button>
+  <div class="flex flex-nowrap items-center gap-2 whitespace-nowrap">
+    <p-button
+      icon="pi pi-cart-plus"
+      [disabled]="!row.active"
+      pTooltip="Adicionar ao Carrinho"
+      tooltipPosition="left"
+      (click)="addToCart(row)"
+    ></p-button>
 
-  @if (userHasAdvancedPrivileges()) {
-    <p-button
-      icon="pi pi-clock"
-      pTooltip="Ver empréstimos do item"
-      styleClass="p-button-secondary mr-2"
-      tooltipPosition="left"
-      (click)="showActiveLoans(row)"
-    ></p-button>
-    <p-button
-      icon="pi pi-pencil"
-      styleClass="p-button-secondary mr-2"
-      pTooltip="Editar"
-      tooltipPosition="left"
-      (click)="crud.edit(row)"
-    ></p-button>
-  }
+    @if (userHasAdvancedPrivileges()) {
+      <p-button
+        icon="pi pi-clock"
+        pTooltip="Ver empréstimos do item"
+        styleClass="p-button-secondary"
+        tooltipPosition="left"
+        (click)="showActiveLoans(row)"
+      ></p-button>
+      <p-button
+        icon="pi pi-pencil"
+        styleClass="p-button-secondary"
+        pTooltip="Editar"
+        tooltipPosition="left"
+        (click)="crud.edit(row)"
+      ></p-button>
+      <p-menu
+        #actionsMenu
+        [model]="itemActions(row, crud)"
+        [popup]="true"
+        appendTo="body"
+      ></p-menu>
+      <p-button
+        icon="pi pi-cog"
+        styleClass="p-button-secondary"
+        pTooltip="Ações"
+        tooltipPosition="left"
+        ariaLabel="Ações do item"
+        (onClick)="actionsMenu.toggle($event)"
+      ></p-button>
+    }
+  </div>
 </ng-template>

@@ -1,6 +1,7 @@
 package br.edu.utfpr.dainf.security;
 
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -29,6 +30,8 @@ public class SecurityConfig {
     private final UserDetailsService userService;
     private final JwtAuthenticationFilter jwtFilter;
     private final PasswordEncoder passwordEncoder;
+    @Value("${app.base-url:http://localhost:4200}")
+    private String baseUrl;
 
     public SecurityConfig(UserDetailsService userService, JwtAuthenticationFilter jwtFilter, PasswordEncoder passwordEncoder) {
         this.userService = userService;
@@ -42,11 +45,13 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .headers(headers -> headers.cacheControl(cache -> {}))
                 .cors(cors -> corsConfigurationSource())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/auth/login").permitAll()
                         .requestMatchers("/auth/sign-up").permitAll()
                         .requestMatchers("/auth/confirm-email").permitAll()
+                        .requestMatchers("/auth/confirm-email/resend").permitAll()
                         .requestMatchers("/auth/recovery").permitAll()
                         .requestMatchers("/auth/reset-password").permitAll()
                         .requestMatchers("/auth/refresh").permitAll()
@@ -80,7 +85,7 @@ public class SecurityConfig {
     @Bean
     CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of("http://localhost:8090", "http://localhost:4200", "https://od46s-test-labs.app.pb.utfpr.edu.br", "https://od46s.tondo.dev.br"));
+        configuration.setAllowedOrigins(List.of(baseUrl, "http://localhost:8090", "http://localhost:4200", "https://od46s-test-labs.app.pb.utfpr.edu.br", "https://od46s.tondo.dev.br"));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "x-xsrf-token",
                 "Access-Control-Allow-Headers", "Origin",

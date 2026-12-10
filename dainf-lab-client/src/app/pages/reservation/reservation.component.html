@@ -5,7 +5,11 @@
   [config]="config"
   [form]="form"
   [formTemplate]="crudForm"
+  [filtersTemplate]="filters"
+  [searchRequest]="searchRequest()"
   [actionsTemplate]="customActions"
+  (saveClick)="onSave()"
+  (entityLoad)="onEntityLoad($event)"
 ></app-crud>
 
 <ng-template #crudForm>
@@ -104,7 +108,7 @@
 </ng-template>
 
 <ng-template #reservationItemFormTemplate>
-  <form
+  <div
     [formGroup]="reservationItemForm"
     class="grid grid-cols-12 gap-4 items-center p-2"
   >
@@ -123,7 +127,7 @@
         styleClass="w-full"
       ></p-inputNumber>
     </app-input-container>
-  </form>
+  </div>
 </ng-template>
 
 <ng-template #customActions let-row>
@@ -145,4 +149,13 @@
     pTooltip="Excluir"
     (click)="crud.deleteOne(row)"
   ></p-button> -->
+</ng-template>
+
+
+<ng-template #filters>
+  <div class="grid grid-cols-12 gap-4">
+    <app-input-container label="Código" class="col-span-12">
+      <input type="text" pInputText [(ngModel)]="idFilter" />
+    </app-input-container>
+  </div>
 </ng-template>

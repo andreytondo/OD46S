@@ -13,7 +13,9 @@ import lombok.Setter;
 import org.hibernate.envers.Audited;
 
 import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Getter
 @Setter
@@ -29,10 +31,23 @@ public class Item implements Identifiable<Long> {
     @Column(name = "id")
     private Long id;
 
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean restricted;
+
+    @ManyToMany
+    @JoinTable(
+            name = "item_access_group",
+            joinColumns = @JoinColumn(name = "item_id"),
+            inverseJoinColumns = @JoinColumn(name = "access_group_id")
+    )
+    private Set<Group> groups = new HashSet<>();
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    private boolean active = true;
+
     @NotBlank
     @NotNull
     @NotEmpty(message = "O campo 'Nome' é obrigatório")
-    @Column(name = "name", length = 50, nullable = false)
+    @Column(name = "name", length = 100, nullable = false)
     private String name;
 
     @Column(name = "description", columnDefinition = "text")
@@ -54,8 +69,11 @@ public class Item implements Identifiable<Long> {
 
     private String siorg;
 
+    private String location;
+
     private BigDecimal minimumStock;
 
+    @NotNull(message = "O campo 'Tipo' é obrigatório")
     @Enumerated(EnumType.STRING)
     private ItemType type;
 }

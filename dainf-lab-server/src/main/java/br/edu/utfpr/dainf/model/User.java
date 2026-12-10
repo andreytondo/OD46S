@@ -1,5 +1,6 @@
 package br.edu.utfpr.dainf.model;
 
+import br.edu.utfpr.dainf.audit.AuditRedacted;
 import br.edu.utfpr.dainf.enums.UserRole;
 import br.edu.utfpr.dainf.shared.Identifiable;
 import jakarta.persistence.*;
@@ -15,8 +16,11 @@ import org.springframework.security.core.userdetails.UserDetails;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Entity
@@ -38,6 +42,7 @@ public class User implements UserDetails, Identifiable<Long> {
     @NotNull(message = "A senha é obrigatória.")
     @Size(min = 6)
     @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d).*$")
+    @AuditRedacted
     private String password;
 
     @Column(nullable = false)
@@ -56,6 +61,7 @@ public class User implements UserDetails, Identifiable<Long> {
     private boolean emailVerificado;
 
     @Column(name = "email_verification_token")
+    @AuditRedacted
     private String emailVerificationToken;
 
     @Column(name = "email_verification_expires_at")
@@ -66,8 +72,41 @@ public class User implements UserDetails, Identifiable<Long> {
 
     private boolean enabled;
 
+    @ManyToMany
+    @JoinTable(
+            name = "user_access_group",
+            joinColumns = @JoinColumn(name = "user_id"),
+            inverseJoinColumns = @JoinColumn(name = "access_group_id")
+    )
+    @Builder.Default
+    private Set<Group> groups = new HashSet<>();
+
+    @AuditRedacted
     private String clearanceCode;
     private Instant clearanceDate;
+
+    /**
+     * Normaliza e-mail (trim + minúsculas) e documento (trim, vazio vira null) antes de persistir,
+     * para que a unicidade não seja burlada por variações de caixa ou espaços.
+     */
+    @PrePersist
+    @PreUpdate
+    void normalize() {
+        this.email = normalizeEmail(this.email);
+        this.documento = normalizeDocumento(this.documento);
+    }
+
+    public static String normalizeEmail(String email) {
+        if (email == null) return null;
+        String trimmed = email.trim();
+        return trimmed.isEmpty() ? null : trimmed.toLowerCase(Locale.ROOT);
+    }
+
+    public static String normalizeDocumento(String documento) {
+        if (documento == null) return null;
+        String trimmed = documento.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {

@@ -30,7 +30,7 @@ public class Issue implements Identifiable<Long> {
     @Column(name = "date", nullable = false)
     private Instant date;
 
-    @Column(name = "observation")
+    @Column(name = "observation", columnDefinition = "text")
     private String observation;
 
     @ManyToOne
@@ -45,4 +45,11 @@ public class Issue implements Identifiable<Long> {
     @NotNull(message = "Deve ser escolhido ao menos 1 produto.")
     @OneToMany(mappedBy = "issue", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<IssueItem> items;
+
+    /** Observação da saída gerada por um empréstimo: a do empréstimo seguida da origem. */
+    public static String observationFor(Loan loan) {
+        String origin = "Registro criado a partir do empréstimo ID: " + loan.getId();
+        String observation = loan.getObservation();
+        return observation == null || observation.isBlank() ? origin : observation.strip() + "\n\n" + origin;
+    }
 }

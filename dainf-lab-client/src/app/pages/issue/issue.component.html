@@ -5,6 +5,8 @@
   [config]="config"
   [form]="form"
   [formTemplate]="crudForm"
+  [filtersTemplate]="filters"
+  [searchRequest]="searchRequest()"
   (entityLoad)="onEntityLoad($event)"
   (cancelClick)="onCancel()"
 ></app-crud>
@@ -39,18 +41,19 @@
               <p-datepicker formControlName="date" dateFormat="dd/mm/yy" />
             </app-input-container>
 
-            <app-input-container
+            <!-- <app-input-container
               label="Empréstimo"
               class="col-span-12 lg:col-span-5"
             >
               <app-search-select
                 formControlName="loan"
                 optionLabel="id"
+                searchField="borrower.nome"
                 [service]="loanService"
-                [itemLabel]="formatLoan"  
+                [itemLabel]="formatLoan"
                 placeholder="Vincular a um empréstimo"
               ></app-search-select>
-            </app-input-container>
+            </app-input-container> -->
 
             <app-input-container label="Observação" class="col-span-12">
               <textarea
@@ -60,6 +63,11 @@
                 rows="3"
                 [autoResize]="true"
               ></textarea>
+              @if (form.get("observation")?.disabled) {
+                <small class="text-muted-color">
+                  Observação do empréstimo; para alterá-la, edite o empréstimo.
+                </small>
+              }
             </app-input-container>
           </div>
         </p-fieldset>
@@ -92,7 +100,7 @@
 </ng-template>
 
 <ng-template #issueItemFormTemplate>
-  <form
+  <div
     [formGroup]="issueItemForm"
     class="grid grid-cols-12 gap-4 items-center p-2"
   >
@@ -111,5 +119,34 @@
         styleClass="w-full"
       ></p-inputNumber>
     </app-input-container>
-  </form>
+  </div>
+</ng-template>
+
+<ng-template #filters>
+  <div class="grid grid-cols-12 gap-4">
+    <app-input-container label="Código" class="col-span-12">
+      <input type="text" pInputText [(ngModel)]="idFilter" />
+    </app-input-container>
+
+    <app-input-container label="Data da Saída" class="col-span-12">
+      <p-datepicker dateFormat="dd/mm/yy" [(ngModel)]="issueDateFilter" />
+    </app-input-container>
+
+    <app-input-container
+      *ngIf="hasAdvancedPrivileges()"
+      label="Responsável"
+      class="col-span-12"
+    >
+      <app-search-select
+        [(ngModel)]="responsibleFilter"
+        optionLabel="nome"
+        [service]="userService"
+        placeholder="Selecione um usuário"
+      />
+    </app-input-container>
+
+    <app-input-container label="RA/SIAPE" class="col-span-12">
+      <input type="text" pInputText [(ngModel)]="raSiapeFilter" />
+    </app-input-container>
+  </div>
 </ng-template>

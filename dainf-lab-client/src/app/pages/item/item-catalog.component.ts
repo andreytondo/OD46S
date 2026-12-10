@@ -2,9 +2,11 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component, computed, inject, model, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
+import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { PaginatorModule } from 'primeng/paginator';
 import { SelectButtonModule } from 'primeng/selectbutton';
+import { SkeletonModule } from 'primeng/skeleton';
 import { TagModule } from 'primeng/tag';
 import { TooltipModule } from 'primeng/tooltip';
 
@@ -26,6 +28,8 @@ import { ItemService } from './item.service';
     TooltipModule,
     SelectButtonModule,
     PaginatorModule,
+    SkeletonModule,
+    DialogModule,
   ],
   providers: [ItemService],
   templateUrl: './item-catalog.component.html',
@@ -79,10 +83,15 @@ export class ItemCatalogComponent implements OnInit, OnDestroy {
   items = signal<Item[]>([]);
   totalRecords = signal(0);
   loading = signal(true);
+  selectedItem = signal<Item | null>(null);
+  detailsVisible = signal(false);
   imageUrls = signal<Record<string, string>>({});
+  private imagePathsByItem: Record<string, string[]> = {};
+  private imagePathIndexesByItem: Record<string, number> = {};
 
   first = signal(0);
   rows = signal(12);
+  skeletonItems = Array(12).fill(0);
   private filterDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   readonly placeholderImage = 'assets/images/placeholder.png';
 
@@ -156,6 +165,26 @@ export class ItemCatalogComponent implements OnInit, OnDestroy {
     this.cartService.addItem(item);
   }
 
+  openDetails(item: Item) {
+    this.selectedItem.set(item);
+    this.detailsVisible.set(true);
+  }
+
+  closeDetails() {
+    this.detailsVisible.set(false);
+  }
+
+  onDetailsVisibleChange(visible: boolean) {
+    this.detailsVisible.set(visible);
+  }
+
+  addSelectedToCart() {
+    const item = this.selectedItem();
+    if (!item) return;
+    this.addToCart(item);
+    this.closeDetails();
+  }
+
   getSeverity(item: Item) {
     if (item.quantity === 0) return 'danger';
     if (item.quantity < (item.minimumStock || 5)) return 'warning';
@@ -181,44 +210,66 @@ export class ItemCatalogComponent implements OnInit, OnDestroy {
 
   onImageError(item: Item) {
     const key = String(item.id);
+    const paths = this.imagePathsByItem[key] || [];
+    const nextIndex = (this.imagePathIndexesByItem[key] ?? -1) + 1;
     this.imageUrls.update((urls) => ({ ...urls, [key]: this.placeholderImage }));
+    this.tryImagePaths(paths, nextIndex, key);
   }
 
   private prefetchImageForItem(item: Item) {
-    const imagePath = this.extractImagePath(item.images);
     const key = String(item.id);
+    if (this.imageUrls()[key]) return;
 
-    if (!imagePath || this.imageUrls()[key]) return;
+    const paths = this.extractImagePaths(item.images);
+    this.imagePathsByItem[key] = paths;
+    this.tryImagePaths(paths, 0, key);
+  }
 
-    if (imagePath.startsWith('http')) {
-      this.imageUrls.update((urls) => ({ ...urls, [key]: imagePath }));
+  private tryImagePaths(paths: string[], index: number, key: string) {
+    if (index >= paths.length) {
+      this.imageUrls.update((urls) => ({ ...urls, [key]: this.placeholderImage }));
       return;
     }
 
-    this.storageService.getSignedUrl(imagePath, 'GET').subscribe({
-      next: (url) =>
-        this.imageUrls.update((urls) => ({ ...urls, [key]: url })),
-      error: (err) =>
-        console.error('Erro ao carregar imagem do item', {
-          id: item.id,
-          error: err,
-        }),
+    this.imagePathIndexesByItem[key] = index;
+    const path = paths[index];
+
+    if (path.startsWith('http')) {
+      this.imageUrls.update((urls) => ({ ...urls, [key]: path }));
+      return;
+    }
+
+    this.storageService.getSignedUrl(path, 'GET').subscribe({
+      next: (url) => {
+        if (this.imagePathIndexesByItem[key] === index) {
+          this.imageUrls.update((urls) => ({ ...urls, [key]: url }));
+        }
+      },
+      error: () => {
+        if (this.imagePathIndexesByItem[key] === index) {
+          this.tryImagePaths(paths, index + 1, key);
+        }
+      },
     });
   }
 
-  private extractImagePath(images: any): string | undefined {
-    if (!images) return undefined;
+  private extractImagePaths(images: any): string[] {
+    if (!images) return [];
 
     if (Array.isArray(images)) {
-      const [first] = images;
-      if (!first) return undefined;
-      if (typeof first === 'string') return first;
-      if (typeof first === 'object' && first.name) return first.name;
+      return images
+        .filter(Boolean)
+        .map((img) => {
+          if (typeof img === 'string') return img;
+          if (typeof img === 'object' && img.name) return img.name;
+          return null;
+        })
+        .filter((p): p is string => p !== null);
     }
 
-    if (typeof images === 'string') return images;
-    if (typeof images === 'object' && images.name) return images.name;
+    if (typeof images === 'string') return [images];
+    if (typeof images === 'object' && images.name) return [images.name];
 
-    return undefined;
+    return [];
   }
 }
